@@ -1,168 +1,110 @@
-import { buildTokenRegistry, groupTokensByKind, isCanonicalFoundationDeclaration, resolveTokenValue } from "../token-visualization.mjs";
+// Typography specimens from the production stylesheet.
+// Do not redeclare font sizes, weights or line heights here.
+const specimens = [
+  {
+    name: "Hero / H1",
+    rule: ".hero h1 · --fs-900 / 700 / --lh-hero",
+    html: '<section class="hero"><h1>работаю с формой</h1></section>',
+  },
+  {
+    name: "Заголовок проекта",
+    rule: ".project__title · --fs-800 / 700 / --lh-display",
+    html: '<article class="project"><div class="project__intro"><h1 class="project__title project__title--text">jestei pool</h1></div></article>',
+  },
+  {
+    name: "Заголовок раздела проекта",
+    rule: ".project__section > h2 · clamp(1.4rem, 1.1rem + 1cqi, 2.15rem) / 600 / 1",
+    html: '<article class="project"><section class="project__section"><h2>визуальная система</h2></section></article>',
+  },
+  {
+    name: "Вводный текст проекта",
+    rule: ".project__lead · --fs-600 / 500 / --lh-tight",
+    html: '<article class="project"><div class="project__intro"><p class="project__lead">Дизайн объединяет идею, характер и визуальный язык.</p></div></article>',
+  },
+  {
+    name: "Основной текст",
+    rule: "body · --fs-400 / 400 / --lh-body",
+    html: '<p>Каждый проект строится вокруг задачи, содержания и выразительной типографики.</p>',
+  },
+  {
+    name: "Текст раздела проекта",
+    rule: ".project__section > p · --fs-400 / 400 / --lh-copy",
+    html: '<article class="project"><section class="project__section"><p>От исследования до готового интерфейса: структура, детали и работа с материалом.</p></section></article>',
+  },
+  {
+    name: "Подпись медиа",
+    rule: ".media__caption · container clamp / 400 / --lh-caption; mobile --fs-300",
+    html: '<figure class="media" data-caption-view="full"><figcaption class="media__caption"><div class="media__caption-line"><span class="media__title">Фрагмент визуальной системы</span><span class="media__text">Описание изображения</span></div></figcaption></figure>',
+  },
+  {
+    name: "Название Project Card",
+    rule: ".project-card__name · размер от .project-card__caption / 600 / 1.36",
+    html: '<article class="project-card"><div class="project-card__caption"><span class="project-card__name">sensetique</span><span class="project-card__focus">дизайн и разработка</span></div></article>',
+  },
+  {
+    name: "Подпись Subproject Card",
+    rule: ".subproject-card__caption · --fs-200 / наследуется / --lh-caption · пока вне index.css",
+    html: '<div class="subproject-card"><div class="subproject-card__caption"><span class="subproject-card__title">съёмка для проекта</span><span class="subproject-card__description">серия визуальных материалов</span></div></div>',
+  },
+  {
+    name: "Верхняя навигация",
+    rule: ".site-nav · --fs-300 / наследуется / --lh-body",
+    html: '<nav class="site-nav" aria-label="Пример навигации"><div class="site-nav__bar"><span>проекты</span><span>контакты</span></div></nav>',
+  },
+  {
+    name: "Меню",
+    rule: ".site-nav__menu-link · viewport clamp / 500 / .98",
+    html: '<nav class="site-nav" aria-label="Пример меню"><div class="site-nav__menu"><div class="site-nav__menu-nav"><ul class="site-nav__menu-list"><li class="site-nav__menu-item"><span class="site-nav__menu-link">работы</span></li></ul></div></div></nav>',
+  },
+];
 
-function collectCustomProperties() {
-  const declarations = [];
-  const visitRules = (rules, context) => {
-    for (const rule of Array.from(rules)) {
-      const selector = rule.selectorText || context.selector || null;
-      if (rule.style) {
-        for (const property of Array.from(rule.style)) {
-          if (!property.startsWith("--")) continue;
-          const raw = rule.style.getPropertyValue(property).trim();
-          if (raw) declarations.push({ name: property, raw, selector, media: context.media, source: context.source });
-        }
-      }
-      try {
-        if (rule.cssRules) {
-          const media = rule.media?.mediaText || context.media;
-          visitRules(rule.cssRules, { ...context, selector, media });
-        }
-      } catch {
-        // Inaccessible nested CSSOM is intentionally ignored.
-      }
+const catalogLayout = `
+  .typography-catalog { inline-size:100%; min-block-size:100vh; padding:var(--page-padding-inline); color:var(--clr-text); background:var(--clr-bg); }
+  .typography-catalog__intro { max-inline-size:65ch; margin-block-end:var(--size-500); }
+  .typography-catalog__specimen { min-inline-size:0; padding-block:var(--size-400); border-block-start:1px solid var(--clr-border); }
+  .typography-catalog__name { margin:0 0 .35rem; font-size:var(--fs-300); font-weight:var(--fw-600); line-height:var(--lh-ui); }
+  .typography-catalog__rule { margin:0 0 var(--size-300); color:var(--clr-text-muted); font:400 .75rem/1.4 var(--ff-mono); overflow-wrap:anywhere; }
+  .typography-catalog__sample { container:typography-sample/inline-size; inline-size:100%; min-inline-size:0; overflow:hidden; }
+  .typography-catalog__sample :is(.hero,.project,.site-nav,.project-card) { position:static; min-block-size:0; block-size:auto; }
+  .typography-catalog__sample .hero { display:block; padding:0; }
+  .typography-catalog__sample .project__intro,
+  .typography-catalog__sample .project__section { padding:0; }
+  .typography-catalog__sample .site-nav__bar { min-block-size:0; padding:0; }
+  .typography-catalog__sample .site-nav__menu { position:static; display:block; padding:0; overflow:visible; }
+  .typography-catalog__sample .site-nav__menu-list { align-content:start; }
+  .typography-catalog__sample .project-card__caption { min-block-size:0; padding:0; }
+  .typography-catalog__sample .subproject-card__caption { min-block-size:0; padding:0; }
+`;
+
+export default {
+  title: "00 Foundations",
+  parameters: {
+    layout: "fullscreen",
+    docs: {
+      description: {
+        component: "11 существующих CSS-ролей. Основной источник src/styles/index.css; subproject-cards.css подключён отдельно, поскольку пока отсутствует в импортах сайта.",
+      },
+    },
+  },
+};
+
+export const Typography = {
+  render: () => {
+    const root = document.createElement("main");
+    root.className = "typography-catalog";
+    root.innerHTML = `<style>${catalogLayout}</style><div class="typography-catalog__intro"><p>11 текстовых ролей сайта. Изменяйте размер окна Storybook для проверки адаптивности.</p></div>`;
+
+    for (const specimen of specimens) {
+      const section = document.createElement("section");
+      section.className = "typography-catalog__specimen";
+      section.innerHTML = `
+        <h2 class="typography-catalog__name">${specimen.name}</h2>
+        <p class="typography-catalog__rule">${specimen.rule}</p>
+        <div class="typography-catalog__sample">${specimen.html}</div>
+      `;
+      root.append(section);
     }
-  };
-  for (const sheet of Array.from(document.styleSheets)) {
-    try {
-      if (sheet.cssRules) visitRules(sheet.cssRules, { selector: null, media: null, source: sheet.href || "inline" });
-    } catch {
-      // Cross-origin styles are not canonical local token sources.
-    }
-  }
-  return declarations;
-}
 
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function previewFor(token) {
-  const preview = el("div", `token-preview token-preview--${token.kind}`);
-  const value = `var(${token.name})`;
-  if (token.kind === "color" || token.kind === "gradient") preview.style.background = value;
-  else if (token.kind === "aspect-ratio") {
-    const box = el("span", "token-ratio-box");
-    const ratio = token.resolved || token.raw;
-    if (ratio === "auto") box.textContent = "auto";
-    else box.style.aspectRatio = ratio;
-    preview.append(box);
-  } else if (token.kind === "radius") preview.style.borderRadius = value;
-  else if (token.kind === "shadow") preview.style.boxShadow = value;
-  else if (token.kind === "opacity") preview.style.opacity = value;
-  else if (token.kind === "border") {
-    preview.style.borderStyle = "solid";
-    preview.style.borderColor = "var(--clr-foreground)";
-    preview.style.borderWidth = value;
-  }
-  else if (token.kind === "font-family") { preview.textContent = "Aa Бб 0123"; preview.style.fontFamily = value; }
-  else if (token.kind === "font-size") { preview.textContent = "Aa Бб"; preview.style.fontSize = value; }
-  else if (token.kind === "font-weight") { preview.textContent = "Aa Бб"; preview.style.fontWeight = value; }
-  else if (token.kind === "line-height") { preview.textContent = "Строка\nLine"; preview.style.lineHeight = value; preview.style.whiteSpace = "pre-line"; }
-  else if (token.kind === "letter-spacing") { preview.textContent = "ТРЕКИНГ"; preview.style.letterSpacing = value; }
-  else if (token.kind === "speed") preview.textContent = `${token.resolved} px/s`;
-  else if (token.kind === "spacing") {
-    const bar = el("span", "token-size-bar");
-    bar.style.width = `min(${value}, 100%)`;
-    preview.append(bar);
-  } else if (token.kind === "duration" || token.kind === "easing") {
-    const dot = el("span", "token-motion-dot");
-    if (token.kind === "duration") dot.style.animationDuration = value;
-    else dot.style.animationTimingFunction = value;
-    preview.append(dot);
-  } else if (token.kind === "z-index") {
-    preview.innerHTML = '<span class="token-layer">1</span><span class="token-layer token-layer--active">z</span>';
-    preview.lastElementChild.style.zIndex = value;
-  } else preview.textContent = token.resolved;
-  return preview;
-}
-
-function buildTokens({ canonicalOnly = false } = {}) {
-  const declarations = collectCustomProperties().filter(
-    (declaration) => !canonicalOnly || isCanonicalFoundationDeclaration(declaration),
-  );
-  const values = new Map(declarations.map(({ name, raw }) => [name, raw]));
-  return buildTokenRegistry(declarations)
-    .map((token) => ({ ...token, resolved: resolveTokenValue(token.raw, values) }))
-    .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
-}
-
-function tokenGallery(filter = () => true, heading = "canonical CSS tokens", { canonicalOnly = false } = {}) {
-  const root = el("main", "token-foundations");
-  root.innerHTML = `<style>
-    .token-foundations{min-height:100vh;padding:clamp(20px,4vw,48px);background:var(--clr-bg,#fff);color:var(--clr-text,#111);font-family:var(--ff-primary,Inter,system-ui,sans-serif)}
-    .token-foundations *{box-sizing:border-box}.token-foundations h1{margin:0 0 8px;font-size:clamp(32px,5vw,64px);line-height:.95}.token-intro{max-width:760px;margin:0 0 32px;opacity:.7}
-    .token-toolbar{display:flex;gap:12px;align-items:center;margin:0 0 24px}.token-search{width:min(440px,100%);padding:12px 14px;border:1px solid var(--clr-border,#ccc);border-radius:10px;background:transparent;color:inherit;font:inherit}
-    .token-count{font-size:12px;opacity:.6}.token-section{margin:36px 0}.token-section h2{text-transform:lowercase;margin:0 0 14px;font-size:20px}.token-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
-    .token-card{min-width:0;padding:12px;border:1px solid var(--clr-border,#ddd);border-radius:14px;background:color-mix(in srgb,var(--clr-bg,#fff) 94%,var(--clr-text,#111) 6%)}
-    .token-preview{height:112px;margin-bottom:12px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:9px;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:32px}
-    .token-preview--shadow{margin:12px;height:88px;background:var(--clr-bg,#fff)}.token-preview--spacing{justify-content:flex-start;padding:12px}.token-size-bar{display:block;height:40px;min-width:2px;max-width:100%;background:currentColor}.token-ratio-box{display:block;height:78px;max-width:90%;border:1px solid currentColor;border-radius:8px;background:color-mix(in srgb,currentColor 10%,transparent)}
-    .token-motion-dot{width:28px;height:28px;border-radius:50%;background:currentColor;animation:token-travel 1s ease-in-out infinite alternate}.token-preview--duration .token-motion-dot,.token-preview--easing .token-motion-dot{align-self:center}
-    .token-layer{position:relative;width:58px;height:58px;display:grid;place-items:center;border:1px solid currentColor;background:var(--clr-bg,#fff);transform:translate(12px,8px)}.token-layer--active{transform:translate(-12px,-8px)}
-    .token-name{font:600 12px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}.token-value{margin-top:5px;font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;opacity:.65;overflow-wrap:anywhere}.token-alias,.token-context{margin-top:5px;font-size:10px;opacity:.5;overflow-wrap:anywhere}
-    @keyframes token-travel{from{transform:translateX(-70px)}to{transform:translateX(70px)}}@media(prefers-reduced-motion:reduce){.token-motion-dot{animation:none!important}}
-  </style>`;
-  root.append(el("h1", "", heading));
-  root.append(el("p", "token-intro", canonicalOnly
-    ? "Active global CSS tokens from the production stylesheet. Component-local variables and commented-out theme presets are excluded."
-    : "Live visual inventory. Values are read from the site CSS at runtime; Storybook owns no duplicate token values."));
-  const toolbar = el("div", "token-toolbar");
-  const search = el("input", "token-search"); search.type = "search"; search.placeholder = "filter tokens…"; search.setAttribute("aria-label", "Filter design tokens");
-  const count = el("span", "token-count"); toolbar.append(search, count); root.append(toolbar);
-  const content = el("div", "token-content"); root.append(content);
-  const allTokens = buildTokens({ canonicalOnly }).filter(filter);
-  const render = () => {
-    content.replaceChildren();
-    const query = search.value.trim().toLowerCase();
-    const tokens = allTokens.filter((t) => `${t.name} ${t.raw} ${t.kind} ${t.selector || ""} ${t.media || ""} ${t.source || ""}`.toLowerCase().includes(query));
-    count.textContent = `${tokens.length} / ${allTokens.length}`;
-    const groups = groupTokensByKind(tokens);
-    for (const [kind, items] of groups) {
-      const section = el("section", "token-section"); section.append(el("h2", "", kind));
-      const grid = el("div", "token-grid");
-      for (const token of items) {
-        const card = el("article", "token-card"); card.append(previewFor(token), el("div", "token-name", token.name), el("div", "token-value", token.raw));
-        if (token.resolved !== token.raw) card.append(el("div", "token-value", `→ ${token.resolved}`));
-        if (token.aliases.length) card.append(el("div", "token-alias", `aliases: ${token.aliases.join(", ")}`));
-        const context = [token.selector, token.media && `@media ${token.media}`, token.source].filter(Boolean).join(" · ");
-        if (context) card.append(el("div", "token-context", context));
-        grid.append(card);
-      }
-      section.append(grid); content.append(section);
-    }
-  };
-  search.addEventListener("input", render); render(); return root;
-}
-
-const meta = { title: "00 Foundations/Tokens", tags: ["autodocs", "stable"], parameters: { docs: { description: { component: "Browse live active foundations using the focused story entries. Overview is an audit of ALL CSS custom properties, including component-local vars. Focused foundations isolate global values; commented themes are excluded by CSSOM." } } } };
-export default meta;
-export const Overview = { render: () => tokenGallery(() => true, "all CSS declarations · audit (including component-local)") };
-export const Colors = { render: () => tokenGallery((t) => ["color","gradient"].includes(t.kind), "active foundation colors", { canonicalOnly: true }) };
-export const Typography = { render: () => tokenGallery((t) => ["font-family","font-size","font-weight","line-height","letter-spacing"].includes(t.kind), "active foundation typography", { canonicalOnly: true }) };
-export const SpacingAndShape = { render: () => tokenGallery((t) => ["spacing","radius","border"].includes(t.kind), "active foundation spacing & shape", { canonicalOnly: true }) };
-export const AspectRatios = { render: () => tokenGallery((t) => t.kind === "aspect-ratio", "aspect ratios") };
-export const ResponsiveContexts = { render: () => tokenGallery((t) => Boolean(t.media), "responsive & media contexts") };
-export const Surfaces = { render: () => tokenGallery((t) => ["shadow","opacity"].includes(t.kind), "active elevation tokens", { canonicalOnly: true }) };
-export const Motion = { render: () => tokenGallery((t) => ["duration","easing"].includes(t.kind), "motion") };
-export const Layers = { render: () => tokenGallery((t) => /^--layer-/.test(t.name), "global layer order", { canonicalOnly: true }) };
-
-
-// These focused, canonical foundations are grouped by the actual production
-// token prefixes. They intentionally do not instantiate page organisms.
-const canonical = { canonicalOnly: true };
-export const FontFamilies = { render: () => tokenGallery((t) => /^--ff-/.test(t.name), "font families", canonical) };
-export const FontWeights = { render: () => tokenGallery((t) => /^--fw-/.test(t.name), "font weights", canonical) };
-export const TypeScale = { render: () => tokenGallery((t) => /^--fs-/.test(t.name), "fluid type scale", canonical) };
-export const LineHeights = { render: () => tokenGallery((t) => /^--lh-/.test(t.name), "line-height roles", canonical) };
-export const LetterSpacing = { render: () => tokenGallery((t) => /^--ls-/.test(t.name), "letter-spacing roles", canonical) };
-export const SemanticColors = { render: () => tokenGallery((t) => /^--clr-/.test(t.name), "active semantic colors", canonical) };
-export const SurfaceColors = { render: () => tokenGallery((t) => /^--clr-(?:surface|bg|text|foreground|selection)/.test(t.name), "surfaces & readable ink", canonical) };
-export const BorderWidths = { render: () => tokenGallery((t) => /^--border-width-/.test(t.name), "border widths", canonical) };
-export const RadiusScale = { render: () => tokenGallery((t) => /^--radius-|^--control-radius/.test(t.name), "radii & editorial corners", canonical) };
-export const Shadows = { render: () => tokenGallery((t) => /^--shadow-/.test(t.name), "elevation & focus shadows", canonical) };
-export const SpacingScale = { render: () => tokenGallery((t) => /^--(?:size|space)-|^--page-padding-/.test(t.name), "fluid & semantic spacing", canonical) };
-export const ContentWidths = { render: () => tokenGallery((t) => /^--content-|^--page-padding-/.test(t.name), "content measures & page gutters", canonical) };
-export const MotionSpeeds = { render: () => tokenGallery((t) => /^--motion-speed-/.test(t.name), "motion speed primitives (px/s)", canonical) };
-export const ControlGeometry = { render: () => tokenGallery((t) => /^--control-/.test(t.name), "global control geometry (no control organisms)", canonical) };
+    return root;
+  },
+};

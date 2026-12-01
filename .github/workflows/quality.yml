@@ -210,6 +210,13 @@ jobs:
       - name: Verify prepared generated media
         run: node tools/media-dev-state.mjs --cache-verify
       - run: npm run typecheck
+      - name: Ensure ffprobe for core media tests
+        shell: bash
+        run: |
+          if ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install --yes ffmpeg
+          fi
       - run: npm run test:core
       - run: npm run media:dedupe:check
       - run: npm run build:site

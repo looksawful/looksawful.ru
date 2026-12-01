@@ -6,17 +6,8 @@ const storybookViteConfig = fileURLToPath(
 
 const config = {
   stories: ["../../../src/lab/stories/**/*.stories.@(js|mjs)"],
-  staticDirs: [{ from: fileURLToPath(new URL("../../../public/", import.meta.url)), to: "/" }],
-  addons: [
-    "@storybook/addon-docs",
-    "@storybook/addon-a11y",
-    {
-      name: "storybook-design-token",
-      options: {
-        designTokenGlob: "src/**/*.css",
-      },
-    },
-  ],
+  staticDirs: [],
+  addons: ["@storybook/addon-docs"],
   framework: {
     name: "@storybook/html-vite",
     options: {},

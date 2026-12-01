@@ -19,7 +19,7 @@ const pagesWorkflow = readFileSync(new URL("../.github/workflows/pages.yml", imp
 
 const HOME_TITLE = "Иван Крушинский — арт-директор цифровых продуктов";
 const HOME_DESCRIPTION =
-  "Арт-директор цифровых продуктов и дизайнер. Проектирую интерфейсы, айдентику и визуальные системы, руковожу командами и довожу продукты до релиза.";
+  "Проектирую интерфейсы, айдентику и визуальные системы. Формирую дизайн-стратегию и руковожу дизайн-командами";
 const SOCIAL_IMAGE = "https://www.looksawful.ru/media/hero/hero-portrait.webp";
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
 const ENTITY_SEARCH_PRESENTATIONS = [

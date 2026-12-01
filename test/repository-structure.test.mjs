@@ -64,7 +64,6 @@ test("repository root contains only intentional source directories", async () =>
     ".github",
     "docs",
     "gallery",
-    "lab",
     "public",
     "shootings",
     "src",
@@ -123,18 +122,6 @@ test("authored production JavaScript under src is limited to explicitly tracked 
   assert.deepEqual(javascript, allowed);
 });
 
-test("Lab Storybook JavaScript remains isolated from the production JavaScript migration guard", async () => {
-  const labJavascript = (await collectFiles(path.join(root, "src", "lab")))
-    .filter((file) => file.endsWith(".js"))
-    .sort();
-
-  assert.ok(labJavascript.length > 0, "expected Storybook JavaScript under src/lab");
-  assert.ok(
-    labJavascript.every((file) => file.startsWith("stories/") && file.endsWith(".stories.js")),
-    `unexpected authored JavaScript in src/lab: ${labJavascript.join(", ")}`,
-  );
-});
-
 test("literal .gitattributes paths point to files that still exist", async () => {
   const attributes = await readFile(path.join(root, ".gitattributes"), "utf8");
   const literalPaths = attributes
@@ -167,6 +154,7 @@ test("manual editing keeps dev/prod and Storybook without CMS or Media Desk serv
     assert.equal(pkg.scripts[name], undefined, `obsolete script ${name}`);
   }
   assert.doesNotMatch(pkg.scripts["build:site"], /cms:check/u);
-  assert.equal(await exists("src/lab/storybook/render.ts"), true, "private Storybook remains");
+  assert.equal(await exists("lab/index.html"), false, "retired Lab must not return");
+  assert.equal(await exists("tools/lab/storybook/main.mjs"), true, "the standalone Storybook remains");
   assert.equal(await exists(".github/workflows/pages.yml"), true, "protected production deploy remains");
 });
