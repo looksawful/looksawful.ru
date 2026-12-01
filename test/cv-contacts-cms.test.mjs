@@ -9,7 +9,7 @@ const cvContentLibUrl = new URL("../tools/lib/cv-content.mjs", import.meta.url);
 
 const expectedContacts = {
   location: "Москва, Россия",
-  phone: "+7 999 113 89 17",
+  phone: "",
   telegram: "@looksawful",
   instagram: "@looksawful",
   email: "i@lookawful.ru",
@@ -30,6 +30,7 @@ test("CV contacts migration fixture reproduces the authored contact markup", asy
   assert.equal(typeof contentLib.transformCvContacts, "function");
   assert.deepEqual(cvContent.profile.contacts, expectedContacts);
   assert.equal(contentLib.transformCvContacts(sourceHtml, cvContent), sourceHtml);
+  assert.doesNotMatch(sourceHtml, /href=["']tel:/i);
 });
 
 test("CV contacts render safe code-owned hrefs while keeping authored display values", async () => {
