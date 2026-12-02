@@ -6,7 +6,7 @@ export interface SearchPresentation {
 export const homeSearchPresentation = {
   title: "Иван Крушинский — арт-директор цифровых продуктов",
   description:
-    "Арт-директор цифровых продуктов и дизайнер. Проектирую интерфейсы, айдентику и визуальные системы, руковожу командами и довожу продукты до релиза.",
+    "Проектирую интерфейсы, айдентику и визуальные системы. Формирую дизайн-стратегию и руковожу дизайн-командами",
 } as const satisfies SearchPresentation;
 
 export const cvSearchPresentation = {
