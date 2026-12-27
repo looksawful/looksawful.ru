@@ -2,21 +2,31 @@ type Destroy = () => void;
 
 type ContactDraft = {
   name: string;
-  email: string;
+  contact: string;
   message: string;
 };
 
-export function buildContactMailtoHref(value: ContactDraft): string {
-  const body = [
-    value.name.trim() ? `Имя: ${value.name.trim()}` : "",
-    `Email: ${value.email.trim()}`,
-    "",
-    value.message.trim(),
-  ]
-    .filter((line, index) => line || index === 2)
-    .join("\n");
-  const subject = "Сообщение с looksawful.ru";
-  return `mailto:i@lookawful.ru?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const CONTACT_ENDPOINT = "https://contact.looksawful.ru/api/contact";
+
+async function deliverContact(draft: ContactDraft, page: string, website: string, signal: AbortSignal) {
+  const response = await fetch(CONTACT_ENDPOINT, {
+    method: "POST",
+    credentials: "omit",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: draft.name.trim(),
+      contact: draft.contact.trim(),
+      message: draft.message.trim(),
+      page,
+      website,
+    }),
+    signal,
+  });
+  const result: unknown = await response.json();
+  if (response.ok && typeof result === "object" && result !== null && "ok" in result && result.ok === true) {
+    return "sent";
+  }
+  return response.status === 429 ? "limited" : "failed";
 }
 
 const SITE_CONTACT_SELECTOR = 'a[href="mailto:i@lookawful.ru"]';
@@ -38,14 +48,11 @@ function readDraft(documentRef: Document): ContactDraft | null {
       documentRef.defaultView?.sessionStorage.getItem(DRAFT_STORAGE_KEY) ?? "null",
     );
     if (!value || typeof value !== "object") return null;
-    const draft = value as Partial<ContactDraft>;
-    if (
-      typeof draft.name !== "string" ||
-      typeof draft.email !== "string" ||
-      typeof draft.message !== "string"
-    )
-      return null;
-    return { name: draft.name, email: draft.email, message: draft.message };
+    if (!("name" in value) || typeof value.name !== "string" ||
+        !("message" in value) || typeof value.message !== "string") return null;
+    const contact = "contact" in value ? value.contact : "email" in value ? value.email : "";
+    if (typeof contact !== "string") return null;
+    return { name: value.name, contact, message: value.message };
   } catch {
     return null;
   }
@@ -102,17 +109,47 @@ function createContactForm(documentRef: Document) {
   const nameInput = documentRef.createElement("input");
   nameInput.name = "name";
   nameInput.autocomplete = "name";
+  nameInput.maxLength = 120;
 
-  const emailInput = documentRef.createElement("input");
-  emailInput.name = "email";
-  emailInput.type = "email";
-  emailInput.autocomplete = "email";
-  emailInput.required = true;
+  const contactInput = documentRef.createElement("input");
+  contactInput.name = "contact";
+  contactInput.placeholder = "@username или email";
+  contactInput.autocomplete = "off";
+  contactInput.autocapitalize = "none";
+  contactInput.spellcheck = false;
+  contactInput.maxLength = 254;
+  contactInput.required = true;
 
   const messageInput = documentRef.createElement("textarea");
   messageInput.name = "message";
   messageInput.required = true;
-  messageInput.maxLength = 5000;
+  messageInput.maxLength = 3000;
+
+  for (const control of [nameInput, contactInput, messageInput]) {
+    control.classList.add("ym-disable-keys");
+  }
+  const websiteInput = documentRef.createElement("input");
+  websiteInput.name = "website";
+  websiteInput.hidden = true;
+  websiteInput.tabIndex = -1;
+  websiteInput.autocomplete = "off";
+
+  const status = documentRef.createElement("p");
+  status.className = "contact-form-hub__status";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+
+  const note = documentRef.createElement("p");
+  note.className = "contact-form-hub__note";
+  note.append("Сообщение придёт мне в Telegram. ");
+  const privacy = documentRef.createElement("a");
+  privacy.href = "/privacy/";
+  privacy.target = "_blank";
+  privacy.rel = "noopener noreferrer";
+  privacy.textContent = "О данных";
+  note.append(privacy);
+  const feedback = documentRef.createElement("div");
+  feedback.append(note, status);
 
   const footer = documentRef.createElement("div");
   footer.className = "contact-form-hub__footer";
@@ -124,9 +161,11 @@ function createContactForm(documentRef: Document) {
   footer.append(submitButton);
 
   form.append(
-    createField("имя", nameInput),
-    createField("email", emailInput),
+    createField("имя (необязательно)", nameInput),
+    createField("контакт для ответа", contactInput),
     createField("сообщение", messageInput),
+    websiteInput,
+    feedback,
     footer,
   );
   hub.append(header, form);
@@ -146,8 +185,11 @@ function createContactForm(documentRef: Document) {
     closeButton,
     form,
     nameInput,
-    emailInput,
+    contactInput,
     messageInput,
+    websiteInput,
+    status,
+    submitButton,
   };
 }
 
@@ -165,8 +207,11 @@ export function mountContactFormHub(root: Document = document): Destroy {
     closeButton,
     form,
     nameInput,
-    emailInput,
+    contactInput,
     messageInput,
+    websiteInput,
+    status,
+    submitButton,
   } = elements;
   root.body.append(hub, collapsedLauncher);
 
@@ -176,17 +221,23 @@ export function mountContactFormHub(root: Document = document): Destroy {
   const draft = readDraft(root);
   if (draft) {
     nameInput.value = draft.name;
-    emailInput.value = draft.email;
+    contactInput.value = draft.contact;
     messageInput.value = draft.message;
   }
 
   const currentDraft = (): ContactDraft => ({
     name: nameInput.value,
-    email: emailInput.value,
+    contact: contactInput.value,
     message: messageInput.value,
   });
 
-  const persistDraft = (): void => writeDraft(root, currentDraft());
+  let pending: AbortController | null = null;
+  let destroyed = false;
+
+  const persistDraft = (): void => {
+    status.textContent = "";
+    writeDraft(root, currentDraft());
+  };
   const markInvalid = (event: Event): void => {
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
@@ -195,11 +246,9 @@ export function mountContactFormHub(root: Document = document): Destroy {
   };
   const clearInvalid = (event: Event): void => {
     const target = event.target;
-    if (
-      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-      target.validity.valid
-    ) {
-      target.removeAttribute("aria-invalid");
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+      target.setCustomValidity("");
+      if (target.validity.valid) target.removeAttribute("aria-invalid");
     }
   };
   const isMobile = (): boolean => root.defaultView?.matchMedia(MOBILE_MEDIA).matches ?? false;
@@ -253,7 +302,7 @@ export function mountContactFormHub(root: Document = document): Destroy {
       760,
     );
     requestAnimationFrame(() =>
-      (nameInput.value ? messageInput : nameInput).focus({ preventScroll: true }),
+      (pending ? closeButton : !nameInput.value ? nameInput : !contactInput.value ? contactInput : messageInput).focus({ preventScroll: true }),
     );
   };
 
@@ -289,11 +338,58 @@ export function mountContactFormHub(root: Document = document): Destroy {
     if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
   };
 
-  const submit = (event: SubmitEvent): void => {
+  const submit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
-    if (!form.reportValidity()) return;
+    if (pending || destroyed) return;
     const value = currentDraft();
-    if (root.defaultView) root.defaultView.location.href = buildContactMailtoHref(value);
+    const contact = value.contact.trim();
+    const contactValid = /^(?:@[a-zA-Z0-9_]{4,32}|[^\s@]+@[^\s@]+\.[^\s@]+)$/.test(contact);
+    nameInput.setCustomValidity(value.name.trim().length <= 120 ? "" : "Имя должно содержать не более 120 символов.");
+    contactInput.setCustomValidity(contactValid && contact.length <= 254 ? "" : "Укажите @username в Telegram или email (до 254 символов).");
+    const messageLength = value.message.trim().length;
+    messageInput.setCustomValidity(
+      !messageLength ? "Введите сообщение." : messageLength > 3000 ? "Сократите сообщение до 3000 символов." : "",
+    );
+    if (!form.reportValidity()) return;
+
+    writeDraft(root, value);
+    const controller = new AbortController();
+    pending = controller;
+    const timer = setTimeout(() => controller.abort(), 12000);
+    for (const control of [nameInput, contactInput, messageInput]) control.readOnly = true;
+    form.setAttribute("aria-busy", "true");
+    submitButton.disabled = true;
+    submitButton.textContent = "отправка…";
+    status.textContent = "";
+    try {
+      const result = await deliverContact(value, root.location.pathname, websiteInput.value, controller.signal);
+      if (destroyed) return;
+      if (result === "sent") {
+        form.reset();
+        try {
+          root.defaultView?.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+        } catch {
+          // Draft persistence is optional.
+        }
+        status.textContent = "Сообщение отправлено.";
+      } else {
+        status.textContent = result === "limited"
+          ? "Слишком много попыток. Повторите через минуту."
+          : "Не удалось подтвердить отправку. Попробуйте ещё раз.";
+      }
+    } catch {
+      if (!destroyed) status.textContent = "Не удалось подтвердить отправку. Попробуйте ещё раз.";
+    } finally {
+      clearTimeout(timer);
+      pending = null;
+      if (!destroyed) {
+        for (const control of [nameInput, contactInput, messageInput]) control.readOnly = false;
+        form.removeAttribute("aria-busy");
+        submitButton.disabled = false;
+        submitButton.textContent = "отправить";
+        if (visibility === "open" && opener?.matches(PET_SELECTOR)) positionNearPet(opener);
+      }
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -321,8 +417,8 @@ export function mountContactFormHub(root: Document = document): Destroy {
   form.addEventListener("invalid", markInvalid, true);
   nameInput.addEventListener("input", persistDraft);
   nameInput.addEventListener("input", clearInvalid);
-  emailInput.addEventListener("input", persistDraft);
-  emailInput.addEventListener("input", clearInvalid);
+  contactInput.addEventListener("input", persistDraft);
+  contactInput.addEventListener("input", clearInvalid);
   messageInput.addEventListener("input", persistDraft);
   messageInput.addEventListener("input", clearInvalid);
   root.addEventListener("keydown", onKeyDown);
@@ -332,6 +428,8 @@ export function mountContactFormHub(root: Document = document): Destroy {
   render();
 
   return () => {
+    destroyed = true;
+    pending?.abort();
     siteOpeners.forEach((item) => item.removeEventListener("click", openFromEvent));
     petOpeners.forEach((item) => item.removeEventListener("click", openFromEvent));
     collapseButton.removeEventListener("click", collapse);
@@ -341,8 +439,8 @@ export function mountContactFormHub(root: Document = document): Destroy {
     form.removeEventListener("invalid", markInvalid, true);
     nameInput.removeEventListener("input", persistDraft);
     nameInput.removeEventListener("input", clearInvalid);
-    emailInput.removeEventListener("input", persistDraft);
-    emailInput.removeEventListener("input", clearInvalid);
+    contactInput.removeEventListener("input", persistDraft);
+    contactInput.removeEventListener("input", clearInvalid);
     messageInput.removeEventListener("input", persistDraft);
     messageInput.removeEventListener("input", clearInvalid);
     root.removeEventListener("keydown", onKeyDown);
