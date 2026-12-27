@@ -129,6 +129,25 @@
   resize: vertical;
 }
 
+.contact-form-hub__note,
+.contact-form-hub__status {
+  margin: 0;
+  color: var(--clr-text-muted);
+  font-size: var(--fs-200);
+  line-height: var(--lh-body);
+}
+
+.contact-form-hub__status:not(:empty) {
+  color: var(--clr-text);
+  margin-block-start: var(--size-100);
+}
+
+.contact-form-hub__submit:disabled {
+  cursor: wait;
+  opacity: 0.6;
+  transform: none;
+}
+
 .contact-form-hub__footer {
   min-block-size: var(--control-block-size);
   display: flex;
@@ -185,7 +204,7 @@
     background: color-mix(in srgb, var(--clr-foreground), transparent 94%);
   }
 
-  .contact-form-hub__submit:hover {
+  .contact-form-hub__submit:not(:disabled):hover {
     transform: translateY(-1px);
     box-shadow:
       0 1px 2px rgb(0 0 0 / 0.1),
